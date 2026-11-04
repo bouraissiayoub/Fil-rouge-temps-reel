@@ -9,6 +9,31 @@ app.get('/api/health', (req, res) => {
   res.json({ ok: true });
 });
 
+const clients = new Set();
+
+function broadcast(message) {
+  const frame = `id: ${message.id}\nevent: message\ndata: ${JSON.stringify(message)}\n\n`;
+  for (const res of clients) {
+    res.write(frame);
+  }
+}
+
+app.get('/api/stream', (req, res) => {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+  });
+  res.write('retry: 3000\n\n');
+
+  clients.add(res);
+  console.log('client connected, total:', clients.size);
+
+  res.on('close', () => {
+    clients.delete(res);
+    console.log('client disconnected, total:', clients.size);
+  });
+});
+
 app.listen(3000, () => {
   console.log('Serveur sur http://localhost:3000');
 });
@@ -26,5 +51,6 @@ const message = {
     };
   nextId++;
   messages.push(message);
+broadcast(message);
 res.status(201).json(message);
 });
