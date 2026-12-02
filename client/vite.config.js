@@ -6,7 +6,16 @@ export default defineConfig({
   plugins: [vue()],
   server: {
     proxy: {
-      '/api': 'http://localhost:3000',
+  '/api': {
+    target: 'http://localhost:3000',
+    configure: (proxy) => {
+      proxy.on('proxyRes', (proxyRes, req, res) => {
+        proxyRes.on('error', () => res.end());
+        proxyRes.on('aborted', () => res.end());
+        proxyRes.on('close', () => { if (!res.writableEnded) res.end(); });
+      });
     },
+  },
+},
   },
 })
