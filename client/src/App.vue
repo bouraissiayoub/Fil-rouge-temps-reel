@@ -4,6 +4,8 @@ import { ref, onMounted, onUnmounted } from 'vue';
 const messages = ref([]);
 const connected = ref(false);
 let source;
+let lastId = 0;
+let retryTimer;
 
 const author = ref('');
 const text = ref('');
@@ -19,18 +21,29 @@ async function send() {
   }
 }
 
-onMounted(() => {
-  source = new EventSource('/api/stream');
+function connect() {
+  source = new EventSource('/api/stream?lastEventId=' + lastId);
 
   source.onopen = () => { connected.value = true; };
-  source.onerror = () => { connected.value = false; };
+  source.onerror = () => {
+    connected.value = false;
+    // le navigateur a abandonné : on relance nous-mêmes
+    if (source.readyState === EventSource.CLOSED) {
+      retryTimer = setTimeout(connect, 3000);
+    }
+  };
 
   source.addEventListener('message', (event) => {
-    messages.value.push(JSON.parse(event.data));
+    const message = JSON.parse(event.data);
+    lastId = message.id;
+    messages.value.push(message);
   });
-});
+}
+
+onMounted(connect);
 
 onUnmounted(() => {
+  clearTimeout(retryTimer);
   source.close();
 });
 </script>

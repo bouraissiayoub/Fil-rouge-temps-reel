@@ -11,8 +11,12 @@ app.get('/api/health', (req, res) => {
 
 const clients = new Set();
 
+function toFrame(message) {
+  return `id: ${message.id}\nevent: message\ndata: ${JSON.stringify(message)}\n\n`;
+}
+
 function broadcast(message) {
-  const frame = `id: ${message.id}\nevent: message\ndata: ${JSON.stringify(message)}\n\n`;
+  const frame = toFrame(message);
   for (const res of clients) {
     res.write(frame);
   }
@@ -23,7 +27,14 @@ app.get('/api/stream', (req, res) => {
     'Content-Type': 'text/event-stream',
     'Cache-Control': 'no-cache',
   });
+
   res.write('retry: 3000\n\n');
+  const lastId = Number(req.headers['last-event-id'] ?? req.query.lastEventId ?? 0);
+for (const message of messages) {
+  if (message.id > lastId) {
+    res.write(toFrame(message));
+  }
+}
 
   clients.add(res);
   console.log('client connected, total:', clients.size);
@@ -35,7 +46,7 @@ app.get('/api/stream', (req, res) => {
 });
 
 app.listen(3000, () => {
-  console.log('Serveur sur http://localhost:3000');
+  console.log('Serveur sur http://localhost:3000'); 
 });
 app.post('/api/messages', (req, res) => {
      const { author, text } = req.body;
