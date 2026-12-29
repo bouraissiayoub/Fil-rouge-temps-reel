@@ -30,6 +30,8 @@ function broadcastWs(type, payload) {
 }
 
 wss.on('connection', (ws) => {
+  ws.isAlive = true;
+ws.on('pong', () => { ws.isAlive = true; });
   console.log('client WebSocket connecté, total:', wss.clients.size);
 
   ws.on('message', (data, isBinary) => {
@@ -65,7 +67,19 @@ wss.on('connection', (ws) => {
     console.log('client WebSocket parti, code:', code, 'total:', wss.clients.size);
   });
 });
+const heartbeat = setInterval(() => {
+  for (const client of wss.clients) {
+    if (!client.isAlive) {
+      console.log('client mort, supprimé');
+      client.terminate();
+      continue;
+    }
+    client.isAlive = false;
+    client.ping();
+  }
+}, 30_000);
 
+wss.on('close', () => clearInterval(heartbeat));
 function toFrame(message) {
   return `id: ${message.id}\nevent: message\ndata: ${JSON.stringify(message)}\n\n`;
 }
