@@ -78,6 +78,20 @@ Règles :
 
 Autres codes : `1000` fermeture normale, `1001` arrêt du serveur ou départ de la page. Après `1001` ou `1006` (coupure), le client peut se reconnecter, puis **renvoie `hello`**.
 
+### Ordre des vérifications
+
+Un message peut avoir plusieurs défauts. Le serveur s'arrête au **premier** et ne répond qu'à celui-là :
+
+1. trame binaire (fermeture `1003`) ;
+2. JSON valide (`INVALID_JSON`) ;
+3. objet avec `type` (string), `v` (nombre) et `payload` (objet) (`INVALID_PAYLOAD`) ;
+4. version (`UNSUPPORTED_VERSION`, fermeture `4000`) ;
+5. type connu (`UNKNOWN_TYPE`) ;
+6. identification (`NOT_IDENTIFIED` ou `ALREADY_IDENTIFIED`) ;
+7. contenu de la charge utile (`INVALID_PAYLOAD`, `EMPTY_TEXT`, `TEXT_TOO_LONG`).
+
+La taille maximale (16 Kio) est contrôlée par `ws` avant tout.
+
 ## 6. Versionnage
 
 La version est dans **chaque message** (`v`) : chaque message se décrit lui-même et peut être vérifié seul.

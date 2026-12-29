@@ -1,8 +1,15 @@
 import express from 'express';
+import http from 'node:http';
+import { WebSocket, WebSocketServer } from 'ws';
+import { parseMessage, VERSION } from './protocol.js';
+
 const messages = [];
 let nextId = 1;
 
 const app = express();
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
+
 app.use(express.json());
 
 app.get('/api/health', (req, res) => {
@@ -10,6 +17,54 @@ app.get('/api/health', (req, res) => {
 });
 
 const clients = new Set();
+
+const send = (ws, type, payload) => ws.send(JSON.stringify({ type, v: VERSION, payload }));
+
+// Diffusion à tous les clients identifiés, expéditeur compris.
+function broadcastWs(type, payload) {
+  for (const client of wss.clients) {
+    if (client.author !== undefined && client.readyState === WebSocket.OPEN) {
+      send(client, type, payload);
+    }
+  }
+}
+
+wss.on('connection', (ws) => {
+  console.log('client WebSocket connecté, total:', wss.clients.size);
+
+  ws.on('message', (data, isBinary) => {
+    if (isBinary) return ws.close(1003, 'texte uniquement');
+
+    const result = parseMessage(data.toString(), ws.author);
+    if (result.error) {
+      send(ws, 'error', result.error);
+      if (result.close) ws.close(result.close);
+      return;
+    }
+
+    if (result.type === 'hello') {
+      ws.author = result.payload.author; // état propre à cette connexion
+      send(ws, 'welcome', { author: ws.author });
+      return;
+    }
+
+    const message = {
+      id: nextId++,
+      author: ws.author,
+      text: result.payload.text,
+      at: new Date().toISOString(),
+    };
+    messages.push(message);
+    broadcastWs('message.new', message);
+  });
+
+  // sans cet écouteur, une erreur de protocole (message trop gros…) arrête le serveur
+  ws.on('error', (err) => console.error('erreur WebSocket:', err.message));
+
+  ws.on('close', (code) => {
+    console.log('client WebSocket parti, code:', code, 'total:', wss.clients.size);
+  });
+});
 
 function toFrame(message) {
   return `id: ${message.id}\nevent: message\ndata: ${JSON.stringify(message)}\n\n`;
@@ -45,8 +100,8 @@ for (const message of messages) {
   });
 });
 
-app.listen(3000, () => {
-  console.log('Serveur sur http://localhost:3000'); 
+server.listen(3000, () => {
+  console.log('Serveur sur http://localhost:3000');
 });
 app.post('/api/messages', (req, res) => {
      const { author, text } = req.body;
