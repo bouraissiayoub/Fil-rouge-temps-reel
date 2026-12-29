@@ -150,3 +150,16 @@ La v1 n'a pas de reprise des messages manqués : après une coupure, les message
 - **Reprise :** champ facultatif `lastId` dans la charge utile de `hello` ; le serveur renvoie les messages suivants.
 - **Accusés de réception :** champ facultatif `requestId` dans l'enveloppe, repris dans la réponse.
 - **Salons :** champ facultatif `room` dans la charge utile, avec un salon par défaut.
+
+## 10. Détection des connexions mortes
+
+Le serveur envoie un ping WebSocket toutes les 30 s et coupe (`terminate`) toute connexion qui n'a pas répondu au ping précédent. Le navigateur répond seul : aucun message applicatif n'est nécessaire.
+
+## 11. Écarts entre la spécification et l'implémentation v1
+
+| Spécification | Implémentation v1 |
+|---|---|
+| Après `4000`, le client ne reconnecte pas et demande de recharger | Le client affiche le code et propose « Reconnecter » quel que soit le code |
+| Après `1003`, le client ne reconnecte pas | Même remarque |
+| `1001` à l'arrêt du serveur | Le serveur n'envoie pas de fermeture à l'arrêt : le client voit `1006` |
+| Longueurs en caractères | Comptées par `length` en JavaScript : certains emojis comptent pour 2 |

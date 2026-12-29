@@ -42,3 +42,28 @@ La v0 utilise SSE, imposé par la séance 2, avant le passage à WebSocket en s�
 - Une page ouverte ou rechargée ne passe pas par la reprise du navigateur : avec `lastEventId=0`, elle reçoit tout l'historique en mémoire, sans limite.
 - Validation minimale : un `author` ou `text` non textuel provoque une erreur 500 (validation par schéma prévue en séance 8).
 - Pas d'authentification, de salons ni de présence (séances suivantes).
+
+## Passage à WebSocket (v1)
+
+La v1 remplace `POST` + SSE par une seule connexion WebSocket. Les observations sur la v0 ci-dessus restent comme point de comparaison.
+
+### Ce que WebSocket apporte
+
+- **Une seule connexion** pour envoyer et recevoir : plus de requête HTTP par message.
+- **Moins de surcoût par message :** quelques octets d'en-tête de trame, contre des en-têtes HTTP complets (ordre de grandeur du cours, non mesuré ici).
+- **Le serveur sait qui parle** sur chaque connexion : le nom est déclaré une fois, et un client ne peut pas envoyer un message sous un autre nom.
+- **Des connexions mortes détectées** par ping/pong, en 30 à 60 s.
+
+### Ce qui est perdu
+
+- **La reconnexion automatique :** il faut cliquer sur « Reconnecter » et ressaisir son nom.
+- **La reprise des messages manqués :** la v1 ne garde aucun historique.
+- **La simplicité :** types de messages, validation, erreurs et heartbeat sont à écrire.
+
+### Limites connues de la v1
+
+- Les messages envoyés pendant une coupure sont perdus pour le client coupé.
+- Une reconnexion vide la liste des messages affichés.
+- Le champ de saisie est vidé à l'envoi, même si le serveur refuse le message.
+- Les identifiants repartent à 1 après un redémarrage du serveur.
+- Aucune authentification : n'importe qui peut choisir n'importe quel nom, y compris un nom déjà pris.

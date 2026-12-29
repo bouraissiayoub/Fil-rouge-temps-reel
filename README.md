@@ -1,6 +1,6 @@
 # Salon temps réel
 
-Application de discussion en temps réel. v0 : envoi par `POST`, réception par Server-Sent Events.
+Application de discussion en temps réel. v1 : envoi et réception par WebSocket.
 
 Prérequis : Node.js LTS.
 
@@ -22,6 +22,18 @@ npm install
 npm run dev
 ```
 
-Ouvrir http://localhost:5173.
+Ouvrir http://localhost:5173, saisir un nom, puis discuter.
 
-Les choix techniques et les limites connues sont dans [docs/choix-technologiques.md](docs/choix-technologiques.md).
+## Vérifications (serveur lancé)
+
+```bash
+cd server
+node test-protocole.js    # chaque cas de la spécification
+node test-heartbeat.js    # un client muet est coupé après 30 à 60 s
+```
+
+## Documentation
+
+- [Protocole de messages](docs/protocole-messages.md)
+- [Choix technologiques et limites](docs/choix-technologiques.md)
+- [Notes sur la v1](docs/notes-v1.md)
