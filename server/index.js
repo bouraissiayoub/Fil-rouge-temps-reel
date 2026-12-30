@@ -5,7 +5,7 @@ import { Server } from 'socket.io';
 import { checkAuth, login } from './auth.js';
 import { ROOMS, canAccess, roomsFor } from './access.js';
 import { createLimiter } from './rateLimit.js';
-import { checkJoin, checkMessage, checkRoom, refuse } from './validation.js';
+import { checkJoin, checkMessage, checkNote, checkRoom, refuse } from './validation.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const HISTORY_SIZE = Number(process.env.HISTORY_SIZE ?? 50);
@@ -66,6 +66,8 @@ function checkAccess(username, data) {
   if (!canAccess(username, check.room)) return refuse('FORBIDDEN', 'Accès refusé à ce salon.');
   return check;
 }
+
+const notes = new Map(ROOMS.map((room) => [room, { text: '', version: 0, author: '' }]));
 
 // Renvoie seulement ce qui manque, ou tout l'historique (reset) si c'est
 // impossible : première entrée, redémarrage du serveur ou trou.
@@ -142,7 +144,7 @@ io.on('connection', (socket) => {
     if (!canAccess(socket.data.author, room)) return refuse('FORBIDDEN', 'Accès refusé à ce salon.');
     socket.join(room);
     sendPresence(room);
-    return { ok: true, room, epoch, ...catchUp(room, lastId, check.epoch), users: usersIn(room) };
+    return { ok: true, room, epoch, ...catchUp(room, lastId, check.epoch), users: usersIn(room), note: notes.get(room) };
   });
 
   onRequest('room.leave', (data) => {
@@ -184,6 +186,24 @@ io.on('connection', (socket) => {
     }
     io.to(room).emit('message.new', message);
     return { ok: true, message };
+  });
+
+  // Aucune attente entre la lecture de la version et l'écriture : deux
+  // modifications ne peuvent pas s'intercaler.
+  onRequest('note.update', (data) => {
+    const check = checkNote(data);
+    if (!check.ok) return check;
+    const { room, text, version } = check;
+    if (!canAccess(socket.data.author, room)) return refuse('FORBIDDEN', 'Accès refusé à ce salon.');
+    if (!socket.rooms.has(room)) return refuse('NOT_IN_ROOM', 'Rejoignez d’abord ce salon.');
+    const current = notes.get(room);
+    if (version !== current.version) {
+      return { ...refuse('CONFLICT', 'La note a été modifiée entre-temps.'), note: current };
+    }
+    const note = { text, version: version + 1, author: socket.data.author };
+    notes.set(room, note);
+    socket.to(room).emit('note.updated', { room, ...note });
+    return { ok: true, version: note.version };
   });
 
   for (const [event, typing] of [['typing.start', true], ['typing.stop', false]]) {

@@ -115,6 +115,18 @@ if (size > 0 && size <= 10) {
 }
 await wait(2000);
 
+const state = (await ask(alice, 'room.join', { room: 'random' })).note;
+const noteSeen = spy(carol, 'note.updated');
+const save = (who, text, version) => ask(who, 'note.update', { room: 'random', text, version });
+check('note enregistrée', (await save(alice, 'liste', state.version)).version, state.version + 1);
+await wait();
+check('note reçue par les autres', noteSeen.at(-1)?.text, 'liste');
+const stale = await save(carol, 'écrase', state.version);
+check('version dépassée refusée', stale.code, 'CONFLICT');
+check('le conflit donne la version actuelle', stale.note.text, 'liste');
+check('note d’un salon non rejoint', (await ask(alice, 'note.update', { room: 'tech', text: '', version: 0 })).code, 'NOT_IN_ROOM');
+await wait(2000);
+
 const flood = await Promise.all(Array.from({ length: 30 }, () => ask(carol, 'room.join', { room: 'tech' })));
 check('débit limité', flood.some((reply) => reply.code === 'RATE_LIMITED'), true);
 const carolSecondTab = (await connect('carol')).socket;

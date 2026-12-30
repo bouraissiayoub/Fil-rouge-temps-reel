@@ -1,6 +1,6 @@
 # Salon temps réel
 
-Discussion en temps réel avec Node.js, Express, Socket.IO et Vue 3 (v2.5).
+Discussion en temps réel avec Node.js, Express, Socket.IO et Vue 3 (v3).
 
 ## Lancer le projet
 
@@ -41,12 +41,13 @@ node test-auth.js
 
 ## Fonctionnalités
 
-Salons `general`, `tech` et `random`, historique à l'arrivée, accusés de réception, liste des présents, indicateur de saisie, annonces pour les lecteurs d'écran.
+Salons `general`, `tech`, `random` et `staff` (réservé à `alice`), note partagée par salon, reprise après coupure, limitation de débit, historique à l'arrivée, accusés de réception, liste des présents, indicateur de saisie, annonces pour les lecteurs d'écran.
 
 ## Documents
 
 - [Événements Socket.IO](docs/evenements-socketio.md)
 - [Menaces et mesures](docs/menaces.md)
+- [Ce qui repose sur un seul processus](docs/notes-v3.md)
 - [Choix technologiques](docs/choix-technologiques.md)
 - [Limites de sécurité de la v2](docs/notes-v2.md)
 - [Protocole de la v1](docs/protocole-messages.md) et [bilan de la v1](docs/notes-v1.md)

@@ -154,3 +154,32 @@ Codes de `connect_error` : `AUTH_REQUIRED`, `INVALID_TOKEN`, `TOKEN_EXPIRED`, `U
 Une origine non prévue est refusée (HTTP 403 ou échec de la mise à niveau). Origines autorisées : variable `ALLOWED_ORIGINS`.
 
 L'expiration est contrôlée à la connexion : une connexion déjà ouverte reste active jusqu'à sa coupure.
+
+## 12. Version 3
+
+### Salons et droits
+`staff` est réservé au rôle `staff`. La décision est prise dans `server/access.js`. Un salon inconnu et un salon interdit répondent `FORBIDDEN` (remplace `UNKNOWN_ROOM`). La route de connexion renvoie aussi `rooms`, la liste des salons autorisés.
+
+### Ordre des contrôles
+Limite de débit, schéma, droit, appartenance.
+
+### Limites
+| Limite | Valeur | Refus |
+|---|---|---|
+| Demandes par utilisateur | 20, puis 5 par seconde | `RATE_LIMITED` |
+| Connexions par utilisateur | 5 | `TOO_MANY_CONNECTIONS` |
+| Échecs de mot de passe par adresse et nom | 5, puis 1 toutes les 30 s | HTTP 429 |
+
+### Reprise
+`room.join { room, lastId?, epoch? }` répond `{ ok, room, epoch, reset, messages, users, note }`. `reset: false` : `messages` contient seulement les numéros supérieurs à `lastId`. `reset: true` : historique complet (première entrée, redémarrage du serveur, ou messages perdus).
+
+### Idempotence
+`message.send { room, text, clientId? }` : un renvoi avec le même `clientId` reçoit le message déjà publié. Les 500 derniers envois sont mémorisés.
+
+### Note partagée
+| Événement | Sens | Charge utile | Accusé |
+|---|---|---|---|
+| `note.update` | client → serveur | `{ room, text, version }` (4 000 caractères au plus) | `{ ok, version }` ou `{ ok: false, code: 'CONFLICT', note }` |
+| `note.updated` | serveur → salon sans l'émetteur | `{ room, text, version, author }` | aucun |
+
+La note entière est remplacée à chaque fois : pas de fusion automatique. En cas de conflit, l'utilisateur choisit.

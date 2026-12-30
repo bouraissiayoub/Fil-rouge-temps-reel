@@ -4,7 +4,7 @@ import { useSocket } from './useSocket.js';
 
 const {
   author, connected, current, joined, allowed, rooms, error, announcements,
-  signIn, show, leave, sendMessage, typing,
+  signIn, show, leave, sendMessage, typing, editNote, resolveNote,
 } = useSocket();
 
 const name = ref('');
@@ -75,6 +75,23 @@ async function submit() {
         </label>
         <button type="submit" :disabled="sending">{{ sending ? 'Envoi…' : 'Envoyer' }}</button>
       </form>
+
+      <label class="note">
+        Note partagée du salon
+        <textarea
+          :value="room.note.draft"
+          maxlength="4000"
+          rows="5"
+          @input="editNote(current, $event.target.value)"
+        ></textarea>
+      </label>
+      <p>{{ room.note.draft === room.note.saved ? 'Note enregistrée' : 'Note non enregistrée' }}</p>
+      <div v-if="room.note.conflict" role="alert">
+        <p>{{ room.note.conflict.author || 'Le serveur' }} a une autre version :</p>
+        <pre>{{ room.note.conflict.text }}</pre>
+        <button @click="resolveNote(current, true)">Garder la mienne</button>
+        <button @click="resolveNote(current, false)">Prendre l’autre</button>
+      </div>
     </section>
     <p v-else>Choisissez un salon.</p>
   </template>
@@ -89,6 +106,13 @@ async function submit() {
 [aria-current] {
   font-weight: bold;
   text-decoration: underline;
+}
+
+.note textarea {
+  display: block;
+  width: 100%;
+  max-width: 30em;
+  margin: 0 auto;
 }
 
 .typing {

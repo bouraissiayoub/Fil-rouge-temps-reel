@@ -6,6 +6,7 @@ const VERSION = 3;
 const ACK_DELAY = 5000;
 const TYPING_EVERY = 2000; // au plus un signal « en train d'écrire » par période
 const TYPING_SHOWN = 3000;
+const NOTE_DELAY = 500; // la note est envoyée après une courte pause
 
 const AUTH_ERRORS = {
   AUTH_REQUIRED: 'Connectez-vous.',
@@ -14,6 +15,9 @@ const AUTH_ERRORS = {
   TOO_MANY_CONNECTIONS: 'Trop d’onglets ouverts avec ce compte.',
   UNSUPPORTED_VERSION: 'Version trop ancienne : rechargez la page.',
 };
+
+// saved : ce que le serveur a ; draft : ce que l'utilisateur voit et modifie
+const emptyNote = () => ({ version: 0, saved: '', draft: '', conflict: null, saving: false });
 
 export function useSocket() {
   const author = ref('');
@@ -24,12 +28,14 @@ export function useSocket() {
   const error = ref('');
   const announcements = ref([]);
   const rooms = reactive(
-    Object.fromEntries(ROOMS.map((room) => [room, { messages: [], users: [], typing: [] }])),
+    Object.fromEntries(ROOMS.map((room) => [room, { messages: [], users: [], typing: [], note: emptyNote() }])),
   );
 
   const typingTimers = new Map();
   const pending = new Map(); // messages arrivés en direct pendant un rattrapage
   const epochs = new Map();
+  const noteTimers = new Map();
+  let noteAnnounced = 0;
   let socket = null;
   let token = ''; // en mémoire seulement : un rechargement demande de se reconnecter
   let lastTyping = 0;
@@ -77,8 +83,59 @@ export function useSocket() {
     epochs.set(room, reply.epoch);
     rooms[room].messages = merge(reply.reset ? [] : rooms[room].messages, reply.messages, live);
     rooms[room].users = reply.users;
+    receiveNote(room, reply.note, reply.reset);
+    saveLater(room);
     const missed = reply.reset ? 0 : reply.messages.filter((m) => m.author !== author.value).length;
     if (missed) announce(`Messages récupérés dans ${room} : ${missed}.`);
+  }
+
+  // Le brouillon de l'utilisateur n'est jamais écrasé : s'il a des
+  // modifications non enregistrées, il choisit.
+  function receiveNote(room, incoming, force = false) {
+    const note = rooms[room].note;
+    if (!force && incoming.version <= note.version) return;
+    if (note.draft === note.saved || note.draft === incoming.text) {
+      Object.assign(note, { version: incoming.version, saved: incoming.text, draft: incoming.text, conflict: null });
+    } else {
+      note.conflict = incoming;
+    }
+  }
+
+  function saveLater(room, delay = NOTE_DELAY) {
+    clearTimeout(noteTimers.get(room));
+    noteTimers.set(room, setTimeout(() => saveNote(room), delay));
+  }
+
+  async function saveNote(room) {
+    const note = rooms[room].note;
+    if (note.saving || note.conflict || note.draft === note.saved || !socket?.connected) return;
+    note.saving = true;
+    const text = note.draft;
+    const reply = await ask('note.update', { room, text, version: note.version });
+    note.saving = false;
+    if (reply.ok) {
+      Object.assign(note, { version: reply.version, saved: text });
+      if (note.draft !== text) saveLater(room);
+      else if (note.conflict) receiveNote(room, note.conflict);
+    } else if (reply.code === 'CONFLICT') {
+      receiveNote(room, reply.note, true);
+    } else {
+      error.value = reply.message;
+      if (reply.code === 'RATE_LIMITED') saveLater(room, 2000);
+    }
+  }
+
+  function editNote(room, text) {
+    rooms[room].note.draft = text;
+    saveLater(room);
+  }
+
+  function resolveNote(room, keepMine) {
+    const note = rooms[room].note;
+    const theirs = note.conflict;
+    Object.assign(note, { version: theirs.version, saved: theirs.text, conflict: null });
+    if (keepMine) saveNote(room);
+    else note.draft = theirs.text;
   }
 
   // Sans doublon et dans l'ordre des numéros.
@@ -123,7 +180,8 @@ export function useSocket() {
     current.value = 'general';
     pending.clear();
     epochs.clear();
-    ROOMS.forEach((room) => Object.assign(rooms[room], { messages: [], users: [], typing: [] }));
+    noteTimers.forEach(clearTimeout);
+    ROOMS.forEach((room) => Object.assign(rooms[room], { messages: [], users: [], typing: [], note: emptyNote() }));
   }
 
   function open(user) {
@@ -169,6 +227,15 @@ export function useSocket() {
       }
     });
 
+    socket.on('note.updated', ({ room, ...note }) => {
+      receiveNote(room, note);
+      // poliment, et pas à chaque enregistrement
+      if (room === current.value && Date.now() - noteAnnounced > 10000) {
+        noteAnnounced = Date.now();
+        announce(`Note modifiée par ${note.author}.`);
+      }
+    });
+
     socket.on('presence.update', ({ room, users }) => {
       rooms[room].users = users;
     });
@@ -196,7 +263,8 @@ export function useSocket() {
     }
     joined.value = joined.value.filter((r) => r !== room);
     epochs.delete(room);
-    Object.assign(rooms[room], { messages: [], users: [], typing: [] });
+    clearTimeout(noteTimers.get(room));
+    Object.assign(rooms[room], { messages: [], users: [], typing: [], note: emptyNote() });
     if (current.value === room) current.value = joined.value[0] ?? '';
   }
 
@@ -226,6 +294,6 @@ export function useSocket() {
 
   return {
     author, connected, current, joined, allowed, rooms, error, announcements,
-    signIn, show, leave, sendMessage, typing,
+    signIn, show, leave, sendMessage, typing, editNote, resolveNote,
   };
 }
