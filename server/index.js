@@ -3,10 +3,12 @@ import express from 'express';
 import { Server } from 'socket.io';
 import { checkAuth, login } from './auth.js';
 import { ROOMS, canAccess, roomsFor } from './access.js';
-import { checkRoom, checkText, refuse } from './validation.js';
+import { createLimiter } from './rateLimit.js';
+import { checkMessage, checkRoom, refuse } from './validation.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const HISTORY_SIZE = 50;
+const MAX_CONNECTIONS = 5; // par utilisateur
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ?? 'http://localhost:5173,http://127.0.0.1:5173').split(',');
 
 const app = express();
@@ -21,6 +23,11 @@ const io = new Server(server, {
   },
 });
 
+// Les limites sont par utilisateur : ouvrir d'autres onglets ne les contourne pas.
+const events = createLimiter({ capacity: 20, perSecond: 5 });
+const logins = createLimiter({ capacity: 5, perSecond: 1 / 30 });
+const connections = new Map();
+
 app.get('/api/health', (req, res) => {
   res.json({ ok: true });
 });
@@ -30,8 +37,11 @@ app.post('/api/login', express.json({ limit: '1kb' }), async (req, res) => {
   if (typeof username !== 'string' || typeof password !== 'string') {
     return res.status(400).json({ code: 'INVALID_PAYLOAD' });
   }
+  const attempt = `${req.ip}|${username.slice(0, 50)}`;
+  if (!logins.take(attempt)) return res.status(429).json({ code: 'RATE_LIMITED' });
   const token = await login(username, password);
   if (!token) return res.status(401).json({ code: 'BAD_CREDENTIALS' });
+  logins.giveBack(attempt); // seuls les échecs comptent
   res.json({ token, user: username, rooms: roomsFor(username) });
 });
 
@@ -72,17 +82,34 @@ function sendTyping(socket, room, typing) {
 // L'identité est contrôlée avant d'accepter la connexion.
 io.use((socket, next) => {
   const result = checkAuth(socket.handshake.auth);
+  if (!result.code && (connections.get(result.author) ?? 0) >= MAX_CONNECTIONS) {
+    result.code = 'TOO_MANY_CONNECTIONS';
+  }
   if (result.code) {
     const error = new Error(result.code);
     error.data = { code: result.code };
     return next(error);
   }
-  socket.data.author = result.author;
+  const { author } = result;
+  socket.data.author = author;
+  connections.set(author, (connections.get(author) ?? 0) + 1);
+  socket.conn.once('close', () => {
+    const left = connections.get(author) - 1;
+    if (left === 0) connections.delete(author);
+    else connections.set(author, left);
+  });
   next();
 });
 
 io.on('connection', (socket) => {
   console.log('connexion, total:', io.engine.clientsCount);
+
+  // La limite passe avant tout le reste : refuser doit coûter peu.
+  socket.use((packet, next) => {
+    if (events.take(socket.data.author)) return next();
+    const ack = packet.at(-1);
+    if (typeof ack === 'function') ack(refuse('RATE_LIMITED', 'Trop de demandes, patientez.'));
+  });
 
   // Une demande sans accusé est ignorée ; la charge utile peut manquer.
   function onRequest(event, handler) {
@@ -113,19 +140,19 @@ io.on('connection', (socket) => {
     return { ok: true };
   });
 
+  // Ordre : limite de débit, forme (schéma), droit, appartenance.
   onRequest('message.send', (data) => {
-    const roomCheck = checkAccess(socket.data.author, data);
-    if (!roomCheck.ok) return roomCheck;
-    const { room } = roomCheck;
+    const check = checkMessage(data);
+    if (!check.ok) return check;
+    const { room, text } = check;
+    if (!canAccess(socket.data.author, room)) return refuse('FORBIDDEN', 'Accès refusé à ce salon.');
     if (!socket.rooms.has(room)) return refuse('NOT_IN_ROOM', 'Rejoignez d’abord ce salon.');
-    const textCheck = checkText(data);
-    if (!textCheck.ok) return textCheck;
 
     const message = {
       id: nextId++,
       room,
       author: socket.data.author,
-      text: textCheck.text,
+      text,
       at: new Date().toISOString(),
     };
     const messages = history.get(room);

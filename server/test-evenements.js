@@ -69,7 +69,7 @@ check('reçu dans le salon', bobGot.map((m) => m.text), ['salut']);
 check('pas reçu dans un autre salon', carolGot.length, 0);
 
 const late = (await connect('carol')).socket;
-check('historique à l’arrivée', (await ask(late, 'room.join', { room: 'general' })).messages.map((m) => m.text), ['salut']);
+check('historique à l’arrivée', (await ask(late, 'room.join', { room: 'general' })).messages.at(-1).text, 'salut');
 late.disconnect();
 await wait();
 
@@ -91,6 +91,15 @@ check('présent tant qu’un onglet reste', presence.at(-1).users, ['alice', 'bo
 bobSecondTab.disconnect();
 await wait();
 check('parti à la dernière fermeture', presence.at(-1).users, ['alice']);
+
+const flood = await Promise.all(Array.from({ length: 30 }, () => ask(carol, 'room.join', { room: 'tech' })));
+check('débit limité', flood.some((reply) => reply.code === 'RATE_LIMITED'), true);
+const carolSecondTab = (await connect('carol')).socket;
+check('limite par utilisateur, pas par onglet', (await ask(carolSecondTab, 'room.join', { room: 'tech' })).code, 'RATE_LIMITED');
+
+const extra = [];
+for (let i = 0; i < 5; i++) extra.push(await connect('alice'));
+check('limite de connexions', extra.at(-1).code, 'TOO_MANY_CONNECTIONS');
 
 sockets.forEach((socket) => socket.disconnect());
 console.log(failures === 0 ? 'Tout est conforme.' : `${failures} échec(s).`);

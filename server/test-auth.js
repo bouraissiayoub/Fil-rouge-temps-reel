@@ -40,6 +40,12 @@ check('nom inconnu : même réponse', (await post(JSON.stringify({ username: 'zo
 check('corps non JSON', (await post('{oups')).status, 400);
 check('champs non textuels', (await post(JSON.stringify({ username: ['alice'], password: 1 }))).status, 400);
 
+const guesses = [];
+for (let i = 0; i < 6; i++) {
+  guesses.push((await post(JSON.stringify({ username: `guess-${process.pid}`, password: 'x' }))).status);
+}
+check('essais de mot de passe limités', guesses.at(-1), 429);
+
 const options = { subject: 'alice', algorithm: 'HS256' };
 const attempt = (token) => connect({ token, v: 3 });
 check('jeton valide', await attempt(good.token), 'connecté');

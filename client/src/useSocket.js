@@ -11,6 +11,7 @@ const AUTH_ERRORS = {
   AUTH_REQUIRED: 'Connectez-vous.',
   INVALID_TOKEN: 'Session refusée : reconnectez-vous.',
   TOKEN_EXPIRED: 'Session expirée : reconnectez-vous.',
+  TOO_MANY_CONNECTIONS: 'Trop d’onglets ouverts avec ce compte.',
   UNSUPPORTED_VERSION: 'Version trop ancienne : rechargez la page.',
 };
 
@@ -82,6 +83,7 @@ export function useSocket() {
         body: JSON.stringify({ username: username.trim(), password }),
       });
       if (response.status === 401) error.value = 'Nom ou mot de passe incorrect.';
+      else if (response.status === 429) error.value = 'Trop d’essais, patientez.';
       else if (!response.ok) error.value = 'Connexion impossible.';
       else {
         const session = await response.json();
