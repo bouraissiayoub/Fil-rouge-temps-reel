@@ -4,13 +4,19 @@ import { ROOMS, useSocket } from './useSocket.js';
 
 const {
   author, connected, current, joined, rooms, error, announcements,
-  connect, show, leave, sendMessage, typing,
+  signIn, show, leave, sendMessage, typing,
 } = useSocket();
 
 const name = ref('');
+const password = ref('');
 const text = ref('');
 const sending = ref(false);
 const room = computed(() => rooms[current.value]);
+
+async function login() {
+  await signIn(name.value, password.value);
+  password.value = '';
+}
 
 async function submit() {
   if (sending.value) return;
@@ -24,11 +30,12 @@ async function submit() {
 
 <template>
   <h1>Salon</h1>
-  <p>Connexion : {{ connected ? 'connecté' : 'déconnecté' }}</p>
+  <p>Connexion : {{ connected ? 'connecté' : 'déconnecté' }}<span v-if="author"> ({{ author }})</span></p>
   <p v-if="error" role="alert">{{ error }}</p>
 
-  <form v-if="!author" @submit.prevent="connect(name)">
-    <label>Votre nom <input v-model="name" /></label>
+  <form v-if="!author" @submit.prevent="login">
+    <label>Votre nom <input v-model="name" autocomplete="username" /></label>
+    <label>Mot de passe <input v-model="password" type="password" autocomplete="current-password" /></label>
     <button type="submit">Entrer</button>
   </form>
 

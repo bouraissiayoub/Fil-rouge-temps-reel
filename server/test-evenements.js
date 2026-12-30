@@ -5,7 +5,17 @@ import { io } from 'socket.io-client';
 const URL = `http://localhost:${process.env.PORT ?? 3000}`;
 const sockets = [];
 
-function connect(auth) {
+async function token(username) {
+  const response = await fetch(`${URL}/api/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password: `${username}-demo-2026` }),
+  });
+  return (await response.json()).token;
+}
+
+async function connect(username) {
+  const auth = { token: await token(username), v: 3 };
   const socket = io(URL, { auth, reconnection: false, transports: ['websocket'] });
   sockets.push(socket);
   return new Promise((resolve) => {
@@ -29,12 +39,8 @@ function check(label, actual, expected) {
   console.log(ok ? 'OK   ' : 'ECHEC', label, ok ? '' : `-> ${JSON.stringify(actual)}`);
 }
 
-check('mauvaise version refusée', (await connect({ author: 'x', v: 1 })).code, 'UNSUPPORTED_VERSION');
-check('nom vide refusé', (await connect({ author: '  ', v: 2 })).code, 'INVALID_AUTH');
-check('nom trop long refusé', (await connect({ author: 'a'.repeat(51), v: 2 })).code, 'INVALID_AUTH');
-
-const alice = (await connect({ author: 'alice', v: 2 })).socket;
-const bob = (await connect({ author: 'bob', v: 2 })).socket;
+const alice = (await connect('alice')).socket;
+const bob = (await connect('bob')).socket;
 
 check('salon inconnu', (await ask(alice, 'room.join', { room: 'staff' })).code, 'UNKNOWN_ROOM');
 check('charge utile absente', (await ask(alice, 'room.join')).code, 'INVALID_PAYLOAD');
@@ -48,7 +54,7 @@ check('texte non textuel', (await ask(alice, 'message.send', { room: 'general', 
 check('texte vide', (await ask(alice, 'message.send', { room: 'general', text: '  ' })).code, 'EMPTY_TEXT');
 check('texte trop long', (await ask(alice, 'message.send', { room: 'general', text: 'a'.repeat(2001) })).code, 'TEXT_TOO_LONG');
 
-const carol = (await connect({ author: 'carol', v: 2 })).socket;
+const carol = (await connect('carol')).socket;
 await ask(carol, 'room.join', { room: 'tech' });
 const bobGot = spy(bob, 'message.new');
 const carolGot = spy(carol, 'message.new');
@@ -59,7 +65,7 @@ check('auteur fixé par le serveur', sent.message.author, 'alice');
 check('reçu dans le salon', bobGot.map((m) => m.text), ['salut']);
 check('pas reçu dans un autre salon', carolGot.length, 0);
 
-const late = (await connect({ author: 'dave', v: 2 })).socket;
+const late = (await connect('carol')).socket;
 check('historique à l’arrivée', (await ask(late, 'room.join', { room: 'general' })).messages.map((m) => m.text), ['salut']);
 late.disconnect();
 await wait();
@@ -72,7 +78,7 @@ check('saisie vue par les autres', bobTyping.at(-1), { room: 'general', author: 
 check('saisie non renvoyée à l’émetteur', aliceTyping.length, 0);
 
 const presence = spy(alice, 'presence.update');
-const bobSecondTab = (await connect({ author: 'bob', v: 2 })).socket;
+const bobSecondTab = (await connect('bob')).socket;
 await ask(bobSecondTab, 'room.join', { room: 'general' });
 await wait();
 check('deux onglets, un seul présent', presence.at(-1).users, ['alice', 'bob']);

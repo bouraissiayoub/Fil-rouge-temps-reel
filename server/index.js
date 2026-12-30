@@ -1,17 +1,42 @@
 import http from 'node:http';
 import express from 'express';
 import { Server } from 'socket.io';
-import { ROOMS, checkAuth, checkRoom, checkText, refuse } from './validation.js';
+import { checkAuth, login } from './auth.js';
+import { ROOMS, checkRoom, checkText, refuse } from './validation.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const HISTORY_SIZE = 50;
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ?? 'http://localhost:5173,http://127.0.0.1:5173').split(',');
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server, { maxHttpBufferSize: 16 * 1024 });
+const io = new Server(server, {
+  maxHttpBufferSize: 16 * 1024,
+  // S'applique au WebSocket et au long polling. Sans en-tête Origin (script,
+  // requête de même origine), le jeton reste la protection.
+  allowRequest: (req, callback) => {
+    const { origin } = req.headers;
+    callback(null, origin === undefined || ALLOWED_ORIGINS.includes(origin));
+  },
+});
 
 app.get('/api/health', (req, res) => {
   res.json({ ok: true });
+});
+
+app.post('/api/login', express.json({ limit: '1kb' }), async (req, res) => {
+  const { username, password } = req.body ?? {};
+  if (typeof username !== 'string' || typeof password !== 'string') {
+    return res.status(400).json({ code: 'INVALID_PAYLOAD' });
+  }
+  const token = await login(username, password);
+  if (!token) return res.status(401).json({ code: 'BAD_CREDENTIALS' });
+  res.json({ token, user: username });
+});
+
+// Corps illisible ou trop grand : pas de détail technique dans la réponse.
+app.use((error, req, res, next) => {
+  res.status(error.status ?? 500).json({ code: 'INVALID_PAYLOAD' });
 });
 
 let nextId = 1;

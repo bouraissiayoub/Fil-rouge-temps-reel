@@ -1,18 +1,9 @@
 // Règles de docs/evenements-socketio.md, sans dépendance au réseau.
 
-export const VERSION = 2;
 export const ROOMS = ['general', 'tech', 'random'];
-const MAX_AUTHOR = 50;
 const MAX_TEXT = 2000;
 
 export const refuse = (code, message) => ({ ok: false, code, message });
-
-export function checkAuth(auth) {
-  if (auth?.v !== VERSION) return { code: 'UNSUPPORTED_VERSION' };
-  const author = typeof auth.author === 'string' ? auth.author.trim() : '';
-  if (author.length === 0 || author.length > MAX_AUTHOR) return { code: 'INVALID_AUTH' };
-  return { author };
-}
 
 export function checkRoom(data) {
   if (typeof data?.room !== 'string') return refuse('INVALID_PAYLOAD', 'room doit être un texte.');

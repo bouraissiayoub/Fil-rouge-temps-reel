@@ -2,13 +2,15 @@ import { onUnmounted, reactive, ref } from 'vue';
 import { io } from 'socket.io-client';
 
 export const ROOMS = ['general', 'tech', 'random'];
-const VERSION = 2;
+const VERSION = 3;
 const ACK_DELAY = 5000;
 const TYPING_EVERY = 2000; // au plus un signal « en train d'écrire » par période
 const TYPING_SHOWN = 3000;
 
 const AUTH_ERRORS = {
-  INVALID_AUTH: 'Nom refusé : 1 à 50 caractères.',
+  AUTH_REQUIRED: 'Connectez-vous.',
+  INVALID_TOKEN: 'Session refusée : reconnectez-vous.',
+  TOKEN_EXPIRED: 'Session expirée : reconnectez-vous.',
   UNSUPPORTED_VERSION: 'Version trop ancienne : rechargez la page.',
 };
 
@@ -25,6 +27,7 @@ export function useSocket() {
 
   const typingTimers = new Map();
   let socket = null;
+  let token = ''; // en mémoire seulement : un rechargement demande de se reconnecter
   let lastTyping = 0;
   let announcementId = 0;
 
@@ -62,14 +65,41 @@ export function useSocket() {
     rooms[room].users = reply.users;
   }
 
-  function connect(name) {
-    error.value = '';
+  function signOut(message) {
+    token = '';
     socket?.disconnect();
-    socket = io({ auth: { author: name, v: VERSION } });
+    author.value = '';
+    error.value = message;
+  }
+
+  async function signIn(username, password) {
+    error.value = '';
+    try {
+      const response = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: username.trim(), password }),
+      });
+      if (response.status === 401) error.value = 'Nom ou mot de passe incorrect.';
+      else if (!response.ok) error.value = 'Connexion impossible.';
+      else {
+        const session = await response.json();
+        token = session.token;
+        open(session.user);
+      }
+    } catch {
+      error.value = 'Serveur injoignable.';
+    }
+  }
+
+  function open(user) {
+    socket?.disconnect();
+    // une fonction : le jeton est relu à chaque tentative de connexion
+    socket = io({ auth: (send) => send({ token, v: VERSION }) });
 
     socket.on('connect', () => {
       connected.value = true;
-      author.value = name.trim();
+      author.value = user;
       error.value = '';
       announce('Connecté.');
       // l'appartenance aux salons est perdue à chaque coupure
@@ -79,8 +109,9 @@ export function useSocket() {
     socket.on('connect_error', (err) => {
       const code = err.data?.code;
       if (code) {
-        author.value = '';
-        error.value = AUTH_ERRORS[code] ?? code;
+        signOut(AUTH_ERRORS[code] ?? code);
+      } else if (err.context?.status === 403) {
+        signOut('Connexion refusée par le serveur (origine).');
       } else {
         error.value = 'Serveur injoignable, nouvelle tentative…';
       }
@@ -158,6 +189,6 @@ export function useSocket() {
 
   return {
     author, connected, current, joined, rooms, error, announcements,
-    connect, show, leave, sendMessage, typing,
+    signIn, show, leave, sendMessage, typing,
   };
 }

@@ -132,3 +132,25 @@ L'ordre entre les étapes 1 et 2 dépend des délais de détection de chaque cô
 - La limite d'un `typing.start` toutes les 2 s est appliquée par le client seulement.
 - `room.leave` sur un salon non rejoint répond `{ ok: true }` sans rien diffuser.
 - L'historique est en mémoire : il est vide après un redémarrage du serveur.
+
+## 11. Authentification (v2.5)
+
+### Route `POST /api/login`
+
+Corps : `{ "username": "...", "password": "..." }` (JSON, 1 Kio au plus).
+
+| Statut | Réponse | Cas |
+|---|---|---|
+| 200 | `{ token, user }` | identifiants corrects |
+| 400 | `{ code: 'INVALID_PAYLOAD' }` | corps non JSON ou champs non textuels |
+| 401 | `{ code: 'BAD_CREDENTIALS' }` | nom inconnu ou mot de passe faux (même réponse) |
+
+### Connexion (remplace la section 3)
+
+`auth` devient `{ token, v: 3 }`. Le jeton (JWT HS256, 1 h) contient `sub`, `iat` et `exp`, sans donnée sensible. `author` n'est plus envoyé par le client.
+
+Codes de `connect_error` : `AUTH_REQUIRED`, `INVALID_TOKEN`, `TOKEN_EXPIRED`, `UNSUPPORTED_VERSION`. Dans ces quatre cas, l'interface revient à l'écran de connexion sans réessayer.
+
+Une origine non prévue est refusée (HTTP 403 ou échec de la mise à niveau). Origines autorisées : variable `ALLOWED_ORIGINS`.
+
+L'expiration est contrôlée à la connexion : une connexion déjà ouverte reste active jusqu'à sa coupure.
