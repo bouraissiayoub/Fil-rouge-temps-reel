@@ -42,7 +42,10 @@ function check(label, actual, expected) {
 const alice = (await connect('alice')).socket;
 const bob = (await connect('bob')).socket;
 
-check('salon inconnu', (await ask(alice, 'room.join', { room: 'staff' })).code, 'UNKNOWN_ROOM');
+check('salon réservé refusé sans le rôle', (await ask(bob, 'room.join', { room: 'staff' })).code, 'FORBIDDEN');
+check('envoi interdit dans le salon réservé', (await ask(bob, 'message.send', { room: 'staff', text: 'a' })).code, 'FORBIDDEN');
+check('salon inconnu : même réponse', (await ask(bob, 'room.join', { room: '__proto__' })).code, 'FORBIDDEN');
+check('salon réservé ouvert avec le rôle', (await ask(alice, 'room.join', { room: 'staff' })).ok, true);
 check('charge utile absente', (await ask(alice, 'room.join')).code, 'INVALID_PAYLOAD');
 check('envoi sans avoir rejoint', (await ask(alice, 'message.send', { room: 'tech', text: 'a' })).code, 'NOT_IN_ROOM');
 

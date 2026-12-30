@@ -1,13 +1,11 @@
 // Règles de docs/evenements-socketio.md, sans dépendance au réseau.
 
-export const ROOMS = ['general', 'tech', 'random'];
 const MAX_TEXT = 2000;
 
 export const refuse = (code, message) => ({ ok: false, code, message });
 
 export function checkRoom(data) {
   if (typeof data?.room !== 'string') return refuse('INVALID_PAYLOAD', 'room doit être un texte.');
-  if (!ROOMS.includes(data.room)) return refuse('UNKNOWN_ROOM', 'Ce salon n’existe pas.');
   return { ok: true, room: data.room };
 }
 

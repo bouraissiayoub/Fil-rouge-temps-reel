@@ -1,9 +1,9 @@
 <script setup>
 import { computed, ref } from 'vue';
-import { ROOMS, useSocket } from './useSocket.js';
+import { useSocket } from './useSocket.js';
 
 const {
-  author, connected, current, joined, rooms, error, announcements,
+  author, connected, current, joined, allowed, rooms, error, announcements,
   signIn, show, leave, sendMessage, typing,
 } = useSocket();
 
@@ -42,7 +42,7 @@ async function submit() {
   <template v-else>
     <nav aria-label="Salons">
       <button
-        v-for="r in ROOMS"
+        v-for="r in allowed"
         :key="r"
         :aria-current="r === current ? 'true' : undefined"
         @click="show(r)"

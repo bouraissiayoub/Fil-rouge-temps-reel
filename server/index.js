@@ -2,7 +2,8 @@ import http from 'node:http';
 import express from 'express';
 import { Server } from 'socket.io';
 import { checkAuth, login } from './auth.js';
-import { ROOMS, checkRoom, checkText, refuse } from './validation.js';
+import { ROOMS, canAccess, roomsFor } from './access.js';
+import { checkRoom, checkText, refuse } from './validation.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const HISTORY_SIZE = 50;
@@ -31,7 +32,7 @@ app.post('/api/login', express.json({ limit: '1kb' }), async (req, res) => {
   }
   const token = await login(username, password);
   if (!token) return res.status(401).json({ code: 'BAD_CREDENTIALS' });
-  res.json({ token, user: username });
+  res.json({ token, user: username, rooms: roomsFor(username) });
 });
 
 // Corps illisible ou trop grand : pas de détail technique dans la réponse.
@@ -41,6 +42,15 @@ app.use((error, req, res, next) => {
 
 let nextId = 1;
 const history = new Map(ROOMS.map((room) => [room, []]));
+
+// Salon bien formé, puis droit d'y accéder. Un salon inconnu et un salon
+// interdit donnent la même réponse : elle n'apprend rien.
+function checkAccess(username, data) {
+  const check = checkRoom(data);
+  if (!check.ok) return check;
+  if (!canAccess(username, check.room)) return refuse('FORBIDDEN', 'Accès refusé à ce salon.');
+  return check;
+}
 
 // Présents d'un salon : des utilisateurs, pas des connexions.
 function usersIn(room, excludedId) {
@@ -84,7 +94,7 @@ io.on('connection', (socket) => {
   }
 
   onRequest('room.join', (data) => {
-    const check = checkRoom(data);
+    const check = checkAccess(socket.data.author, data);
     if (!check.ok) return check;
     const { room } = check;
     socket.join(room);
@@ -93,7 +103,7 @@ io.on('connection', (socket) => {
   });
 
   onRequest('room.leave', (data) => {
-    const check = checkRoom(data);
+    const check = checkAccess(socket.data.author, data);
     if (!check.ok) return check;
     if (socket.rooms.has(check.room)) {
       sendTyping(socket, check.room, false);
@@ -104,7 +114,7 @@ io.on('connection', (socket) => {
   });
 
   onRequest('message.send', (data) => {
-    const roomCheck = checkRoom(data);
+    const roomCheck = checkAccess(socket.data.author, data);
     if (!roomCheck.ok) return roomCheck;
     const { room } = roomCheck;
     if (!socket.rooms.has(room)) return refuse('NOT_IN_ROOM', 'Rejoignez d’abord ce salon.');
@@ -127,7 +137,7 @@ io.on('connection', (socket) => {
 
   for (const [event, typing] of [['typing.start', true], ['typing.stop', false]]) {
     socket.on(event, (data) => {
-      const check = checkRoom(data);
+      const check = checkAccess(socket.data.author, data);
       if (check.ok && socket.rooms.has(check.room)) sendTyping(socket, check.room, typing);
     });
   }

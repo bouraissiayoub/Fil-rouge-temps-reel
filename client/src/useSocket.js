@@ -1,7 +1,7 @@
 import { onUnmounted, reactive, ref } from 'vue';
 import { io } from 'socket.io-client';
 
-export const ROOMS = ['general', 'tech', 'random'];
+const ROOMS = ['general', 'tech', 'random', 'staff'];
 const VERSION = 3;
 const ACK_DELAY = 5000;
 const TYPING_EVERY = 2000; // au plus un signal « en train d'écrire » par période
@@ -19,6 +19,7 @@ export function useSocket() {
   const connected = ref(false);
   const current = ref('general');
   const joined = ref(['general']);
+  const allowed = ref([]); // salons autorisés, décidés par le serveur
   const error = ref('');
   const announcements = ref([]);
   const rooms = reactive(
@@ -85,11 +86,20 @@ export function useSocket() {
       else {
         const session = await response.json();
         token = session.token;
+        reset(session.rooms);
         open(session.user);
       }
     } catch {
       error.value = 'Serveur injoignable.';
     }
+  }
+
+  // Rien de la session précédente ne doit rester pour l'utilisateur suivant.
+  function reset(list) {
+    allowed.value = list;
+    joined.value = ['general'];
+    current.value = 'general';
+    ROOMS.forEach((room) => Object.assign(rooms[room], { messages: [], users: [], typing: [] }));
   }
 
   function open(user) {
@@ -188,7 +198,7 @@ export function useSocket() {
   onUnmounted(() => socket?.disconnect());
 
   return {
-    author, connected, current, joined, rooms, error, announcements,
+    author, connected, current, joined, allowed, rooms, error, announcements,
     signIn, show, leave, sendMessage, typing,
   };
 }
