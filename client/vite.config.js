@@ -6,8 +6,8 @@ export default defineConfig({
   plugins: [vue()],
   server: {
     proxy: {
-      '/ws': {
-        target: 'ws://localhost:3000',
+      '/socket.io': {
+        target: `http://localhost:${process.env.SERVER_PORT ?? 3000}`,
         ws: true,
       },
     },

@@ -1,20 +1,18 @@
 # Salon temps réel
 
-Application de discussion en temps réel. v1 : envoi et réception par WebSocket.
+Discussion en temps réel avec Node.js, Express, Socket.IO et Vue 3 (v2).
 
-Prérequis : Node.js LTS.
+## Lancer le projet
 
-## Serveur (port 3000)
+Serveur (port 3000) :
 
 ```bash
 cd server
 npm install
-npm run dev
+node index.js
 ```
 
-## Client (port 5173)
-
-Dans un second terminal :
+Client (port 5173), dans un second terminal :
 
 ```bash
 cd client
@@ -22,18 +20,24 @@ npm install
 npm run dev
 ```
 
-Ouvrir http://localhost:5173, saisir un nom, puis discuter.
+Ouvrir http://localhost:5173.
 
-## Vérifications (serveur lancé)
+## Vérifier
+
+Le serveur étant lancé :
 
 ```bash
 cd server
-node test-protocole.js    # chaque cas de la spécification
-node test-heartbeat.js    # un client muet est coupé après 30 à 60 s
+node test-evenements.js
 ```
 
-## Documentation
+## Fonctionnalités
 
-- [Protocole de messages](docs/protocole-messages.md)
-- [Choix technologiques et limites](docs/choix-technologiques.md)
-- [Notes sur la v1](docs/notes-v1.md)
+Salons `general`, `tech` et `random`, historique à l'arrivée, accusés de réception, liste des présents, indicateur de saisie, annonces pour les lecteurs d'écran.
+
+## Documents
+
+- [Événements Socket.IO](docs/evenements-socketio.md)
+- [Choix technologiques](docs/choix-technologiques.md)
+- [Limites de sécurité de la v2](docs/notes-v2.md)
+- [Protocole de la v1](docs/protocole-messages.md) et [bilan de la v1](docs/notes-v1.md)

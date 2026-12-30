@@ -67,3 +67,18 @@ La v1 remplace `POST` + SSE par une seule connexion WebSocket. Les observations 
 - Le champ de saisie est vidé à l'envoi, même si le serveur refuse le message.
 - Les identifiants repartent à 1 après un redémarrage du serveur.
 - Aucune authentification : n'importe qui peut choisir n'importe quel nom, y compris un nom déjà pris.
+
+## Migration vers Socket.IO (v2)
+
+| Écrit à la main en v1 | Avec Socket.IO |
+|---|---|
+| Enveloppe `type` / `payload`, analyse du JSON | événements nommés |
+| `hello` / `welcome` | `auth` à la connexion, contrôlé par un middleware |
+| Heartbeat ping/pong | fourni |
+| Reconnexion par un bouton | automatique |
+| Messages `error` séparés | accusés de réception liés à la demande |
+| Diffusion par une boucle sur les clients | salons |
+
+Ce qui reste à notre charge : la validation, l'historique, la présence par utilisateur, l'indicateur de saisie, le retour dans les salons après une coupure et les annonces d'accessibilité.
+
+Ce que cela coûte : le client doit être un client Socket.IO (un WebSocket seul ne suffit plus), et la bibliothèque ajoute son propre format sur le réseau.

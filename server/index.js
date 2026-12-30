@@ -1,81 +1,126 @@
-import express from 'express';
 import http from 'node:http';
-import { WebSocket, WebSocketServer } from 'ws';
-import { parseMessage, VERSION } from './protocol.js';
+import express from 'express';
+import { Server } from 'socket.io';
+import { ROOMS, checkAuth, checkRoom, checkText, refuse } from './validation.js';
 
-let nextId = 1;
+const PORT = Number(process.env.PORT ?? 3000);
+const HISTORY_SIZE = 50;
 
 const app = express();
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
+const io = new Server(server, { maxHttpBufferSize: 16 * 1024 });
 
 app.get('/api/health', (req, res) => {
   res.json({ ok: true });
 });
 
-const send = (ws, type, payload) => ws.send(JSON.stringify({ type, v: VERSION, payload }));
+let nextId = 1;
+const history = new Map(ROOMS.map((room) => [room, []]));
 
-// Diffusion à tous les clients identifiés, expéditeur compris.
-function broadcast(type, payload) {
-  for (const client of wss.clients) {
-    if (client.author !== undefined && client.readyState === WebSocket.OPEN) {
-      send(client, type, payload);
-    }
+// Présents d'un salon : des utilisateurs, pas des connexions.
+function usersIn(room, excludedId) {
+  const names = new Set();
+  for (const id of io.sockets.adapter.rooms.get(room) ?? []) {
+    if (id !== excludedId) names.add(io.sockets.sockets.get(id).data.author);
   }
+  return [...names].sort();
 }
 
-wss.on('connection', (ws) => {
-  ws.isAlive = true;
-  ws.on('pong', () => { ws.isAlive = true; });
-  console.log('client connecté, total:', wss.clients.size);
+function sendPresence(room, excludedId) {
+  io.to(room).emit('presence.update', { room, users: usersIn(room, excludedId) });
+}
 
-  ws.on('message', (data, isBinary) => {
-    if (isBinary) return ws.close(1003, 'texte uniquement');
+function sendTyping(socket, room, typing) {
+  socket.volatile.to(room).emit('typing.update', { room, author: socket.data.author, typing });
+}
 
-    const result = parseMessage(data.toString(), ws.author);
-    if (result.error) {
-      send(ws, 'error', result.error);
-      if (result.close) ws.close(result.close);
-      return;
-    }
+// L'identité est contrôlée avant d'accepter la connexion.
+io.use((socket, next) => {
+  const result = checkAuth(socket.handshake.auth);
+  if (result.code) {
+    const error = new Error(result.code);
+    error.data = { code: result.code };
+    return next(error);
+  }
+  socket.data.author = result.author;
+  next();
+});
 
-    if (result.type === 'hello') {
-      ws.author = result.payload.author; // état propre à cette connexion
-      send(ws, 'welcome', { author: ws.author });
-      return;
-    }
+io.on('connection', (socket) => {
+  console.log('connexion, total:', io.engine.clientsCount);
 
-    broadcast('message.new', {
-      id: nextId++,
-      author: ws.author,
-      text: result.payload.text,
-      at: new Date().toISOString(),
+  // Une demande sans accusé est ignorée ; la charge utile peut manquer.
+  function onRequest(event, handler) {
+    socket.on(event, (...args) => {
+      const ack = args.pop();
+      if (typeof ack !== 'function') return;
+      ack(handler(args[0]));
     });
+  }
+
+  onRequest('room.join', (data) => {
+    const check = checkRoom(data);
+    if (!check.ok) return check;
+    const { room } = check;
+    socket.join(room);
+    sendPresence(room);
+    return { ok: true, room, messages: history.get(room), users: usersIn(room) };
   });
 
-  // sans cet écouteur, une erreur de protocole (message trop gros…) arrête le serveur
-  ws.on('error', (err) => console.error('erreur WebSocket:', err.message));
+  onRequest('room.leave', (data) => {
+    const check = checkRoom(data);
+    if (!check.ok) return check;
+    if (socket.rooms.has(check.room)) {
+      sendTyping(socket, check.room, false);
+      socket.leave(check.room);
+      sendPresence(check.room);
+    }
+    return { ok: true };
+  });
 
-  ws.on('close', (code) => {
-    console.log('client parti, code:', code, 'total:', wss.clients.size);
+  onRequest('message.send', (data) => {
+    const roomCheck = checkRoom(data);
+    if (!roomCheck.ok) return roomCheck;
+    const { room } = roomCheck;
+    if (!socket.rooms.has(room)) return refuse('NOT_IN_ROOM', 'Rejoignez d’abord ce salon.');
+    const textCheck = checkText(data);
+    if (!textCheck.ok) return textCheck;
+
+    const message = {
+      id: nextId++,
+      room,
+      author: socket.data.author,
+      text: textCheck.text,
+      at: new Date().toISOString(),
+    };
+    const messages = history.get(room);
+    messages.push(message);
+    if (messages.length > HISTORY_SIZE) messages.shift();
+    io.to(room).emit('message.new', message);
+    return { ok: true, message };
+  });
+
+  for (const [event, typing] of [['typing.start', true], ['typing.stop', false]]) {
+    socket.on(event, (data) => {
+      const check = checkRoom(data);
+      if (check.ok && socket.rooms.has(check.room)) sendTyping(socket, check.room, typing);
+    });
+  }
+
+  // Pendant « disconnecting », les salons de la connexion sont encore connus.
+  socket.on('disconnecting', () => {
+    for (const room of socket.rooms) {
+      if (room === socket.id) continue;
+      sendTyping(socket, room, false);
+      sendPresence(room, socket.id);
+    }
+  });
+
+  socket.on('disconnect', (reason) => {
+    console.log('déconnexion:', reason, 'total:', io.engine.clientsCount);
   });
 });
 
-// Heartbeat : coupe les connexions qui n'ont pas répondu au ping précédent.
-const heartbeat = setInterval(() => {
-  for (const client of wss.clients) {
-    if (!client.isAlive) {
-      console.log('client mort, supprimé');
-      client.terminate();
-      continue;
-    }
-    client.isAlive = false;
-    client.ping();
-  }
-}, 30_000);
-
-wss.on('close', () => clearInterval(heartbeat));
-
-server.listen(3000, () => {
-  console.log('Serveur sur http://localhost:3000');
+server.listen(PORT, () => {
+  console.log(`Serveur sur http://localhost:${PORT}`);
 });

@@ -123,3 +123,12 @@ L'ordre entre les étapes 1 et 2 dépend des délais de détection de chaque cô
 - **Note partagée (v3) :** nouveaux événements `note.*`, sans modifier les existants.
 - **Plusieurs instances (v4) :** présence, historique et identifiants reposent sur la mémoire d'un seul processus.
 - **Homonymes :** sans authentification, deux personnes du même nom sont vues comme un seul utilisateur.
+
+## 10. Écarts entre le schéma et l'implémentation v2
+
+- Le client rejoint `general` dès la connexion.
+- Sur `NOT_IN_ROOM`, le client rejoint le salon et garde le texte ; c'est l'utilisateur qui renvoie.
+- Hors connexion, le client n'émet pas le message : il affiche « Hors connexion » et garde le texte.
+- La limite d'un `typing.start` toutes les 2 s est appliquée par le client seulement.
+- `room.leave` sur un salon non rejoint répond `{ ok: true }` sans rien diffuser.
+- L'historique est en mémoire : il est vide après un redémarrage du serveur.
