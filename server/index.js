@@ -1,13 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 import express from 'express';
 import { Server } from 'socket.io';
 import { checkAuth, login } from './auth.js';
 import { ROOMS, canAccess, roomsFor } from './access.js';
 import { createLimiter } from './rateLimit.js';
-import { checkMessage, checkRoom, refuse } from './validation.js';
+import { checkJoin, checkMessage, checkRoom, refuse } from './validation.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
-const HISTORY_SIZE = 50;
+const HISTORY_SIZE = Number(process.env.HISTORY_SIZE ?? 50);
+const RECENT_SIZE = 500; // envois mémorisés pour ignorer les renvois
 const MAX_CONNECTIONS = 5; // par utilisateur
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ?? 'http://localhost:5173,http://127.0.0.1:5173').split(',');
 
@@ -51,6 +53,9 @@ app.use((error, req, res, next) => {
 });
 
 let nextId = 1;
+const epoch = randomUUID(); // change à chaque démarrage : les numéros repartent de 1
+const dropped = new Map(); // dernier numéro sorti de l'historique, par salon
+const recent = new Map(); // auteur + salon + clientId -> message déjà publié
 const history = new Map(ROOMS.map((room) => [room, []]));
 
 // Salon bien formé, puis droit d'y accéder. Un salon inconnu et un salon
@@ -60,6 +65,16 @@ function checkAccess(username, data) {
   if (!check.ok) return check;
   if (!canAccess(username, check.room)) return refuse('FORBIDDEN', 'Accès refusé à ce salon.');
   return check;
+}
+
+// Renvoie seulement ce qui manque, ou tout l'historique (reset) si c'est
+// impossible : première entrée, redémarrage du serveur ou trou.
+function catchUp(room, lastId, clientEpoch) {
+  const messages = history.get(room);
+  if (lastId === undefined || clientEpoch !== epoch || lastId < (dropped.get(room) ?? 0)) {
+    return { reset: true, messages };
+  }
+  return { reset: false, messages: messages.filter((message) => message.id > lastId) };
 }
 
 // Présents d'un salon : des utilisateurs, pas des connexions.
@@ -121,12 +136,13 @@ io.on('connection', (socket) => {
   }
 
   onRequest('room.join', (data) => {
-    const check = checkAccess(socket.data.author, data);
+    const check = checkJoin(data);
     if (!check.ok) return check;
-    const { room } = check;
+    const { room, lastId } = check;
+    if (!canAccess(socket.data.author, room)) return refuse('FORBIDDEN', 'Accès refusé à ce salon.');
     socket.join(room);
     sendPresence(room);
-    return { ok: true, room, messages: history.get(room), users: usersIn(room) };
+    return { ok: true, room, epoch, ...catchUp(room, lastId, check.epoch), users: usersIn(room) };
   });
 
   onRequest('room.leave', (data) => {
@@ -144,9 +160,13 @@ io.on('connection', (socket) => {
   onRequest('message.send', (data) => {
     const check = checkMessage(data);
     if (!check.ok) return check;
-    const { room, text } = check;
+    const { room, text, clientId } = check;
     if (!canAccess(socket.data.author, room)) return refuse('FORBIDDEN', 'Accès refusé à ce salon.');
     if (!socket.rooms.has(room)) return refuse('NOT_IN_ROOM', 'Rejoignez d’abord ce salon.');
+
+    // un renvoi reçoit la même réponse, sans nouvelle publication
+    const key = clientId && JSON.stringify([socket.data.author, room, clientId]);
+    if (recent.has(key)) return { ok: true, message: recent.get(key) };
 
     const message = {
       id: nextId++,
@@ -157,7 +177,11 @@ io.on('connection', (socket) => {
     };
     const messages = history.get(room);
     messages.push(message);
-    if (messages.length > HISTORY_SIZE) messages.shift();
+    if (messages.length > HISTORY_SIZE) dropped.set(room, messages.shift().id);
+    if (key) {
+      recent.set(key, message);
+      if (recent.size > RECENT_SIZE) recent.delete(recent.keys().next().value);
+    }
     io.to(room).emit('message.new', message);
     return { ok: true, message };
   });

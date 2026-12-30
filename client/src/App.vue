@@ -11,6 +11,7 @@ const name = ref('');
 const password = ref('');
 const text = ref('');
 const sending = ref(false);
+let draft = {}; // un renvoi du même texte garde le même identifiant
 const room = computed(() => rooms[current.value]);
 
 async function login() {
@@ -23,7 +24,13 @@ async function submit() {
   sending.value = true;
   const sent = text.value;
   // le texte n'est effacé que si le serveur l'a accepté
-  if (await sendMessage(current.value, sent) && text.value === sent) text.value = '';
+  if (draft.text !== sent || draft.room !== current.value) {
+    draft = { room: current.value, text: sent, clientId: crypto.randomUUID() };
+  }
+  if (await sendMessage(draft.room, sent, draft.clientId)) {
+    draft = {};
+    if (text.value === sent) text.value = '';
+  }
   sending.value = false;
 }
 </script>
@@ -66,7 +73,7 @@ async function submit() {
           Votre message
           <input v-model="text" @input="typing(current, text !== '')" />
         </label>
-        <button type="submit" :disabled="sending">Envoyer</button>
+        <button type="submit" :disabled="sending">{{ sending ? 'Envoi…' : 'Envoyer' }}</button>
       </form>
     </section>
     <p v-else>Choisissez un salon.</p>

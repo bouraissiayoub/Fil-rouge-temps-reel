@@ -92,6 +92,29 @@ bobSecondTab.disconnect();
 await wait();
 check('parti à la dernière fermeture', presence.at(-1).users, ['alice']);
 
+const first = await ask(alice, 'room.join', { room: 'random' });
+await ask(carol, 'room.join', { room: 'random' });
+const copies = spy(carol, 'message.new');
+const once = { room: 'random', text: 'un', clientId: `c-${Date.now()}` };
+const original = await ask(alice, 'message.send', once);
+const repeat = await ask(alice, 'message.send', once);
+await wait();
+check('renvoi : même message', repeat.message.id, original.message.id);
+check('renvoi : publié une seule fois', copies.length, 1);
+
+const resume = (lastId, epoch = first.epoch) => ask(alice, 'room.join', { room: 'random', lastId, epoch });
+const last = original.message.id;
+await ask(alice, 'message.send', { room: 'random', text: 'deux' });
+check('reprise : seulement les manqués', (await resume(last)).messages.map((m) => m.text), ['deux']);
+check('reprise : déjà à jour', (await resume(last + 1)).messages, []);
+check('serveur redémarré : historique rechargé', (await resume(last, 'ancien')).reset, true);
+const size = Number(process.env.HISTORY_SIZE ?? 0);
+if (size > 0 && size <= 10) {
+  for (let i = 0; i <= size; i++) await ask(alice, 'message.send', { room: 'random', text: `${i}` });
+  check('trou : historique rechargé', (await resume(last)).reset, true);
+}
+await wait(2000);
+
 const flood = await Promise.all(Array.from({ length: 30 }, () => ask(carol, 'room.join', { room: 'tech' })));
 check('débit limité', flood.some((reply) => reply.code === 'RATE_LIMITED'), true);
 const carolSecondTab = (await connect('carol')).socket;

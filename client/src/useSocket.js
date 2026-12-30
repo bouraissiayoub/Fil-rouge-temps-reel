@@ -28,6 +28,8 @@ export function useSocket() {
   );
 
   const typingTimers = new Map();
+  const pending = new Map(); // messages arrivés en direct pendant un rattrapage
+  const epochs = new Map();
   let socket = null;
   let token = ''; // en mémoire seulement : un rechargement demande de se reconnecter
   let lastTyping = 0;
@@ -58,13 +60,31 @@ export function useSocket() {
   }
 
   async function enter(room) {
-    const reply = await ask('room.join', { room });
+    const seen = rooms[room].messages;
+    // le plus grand numéro vu, pas forcément le dernier reçu
+    const resume = epochs.has(room)
+      ? { lastId: Math.max(0, ...seen.map((m) => m.id)), epoch: epochs.get(room) }
+      : {};
+    pending.set(room, []);
+    const reply = await ask('room.join', { room, ...resume });
+    const live = pending.get(room) ?? [];
+    pending.delete(room);
     if (!reply.ok) {
       error.value = reply.message;
+      rooms[room].messages = merge(rooms[room].messages, live);
       return;
     }
-    rooms[room].messages = reply.messages;
+    epochs.set(room, reply.epoch);
+    rooms[room].messages = merge(reply.reset ? [] : rooms[room].messages, reply.messages, live);
     rooms[room].users = reply.users;
+    const missed = reply.reset ? 0 : reply.messages.filter((m) => m.author !== author.value).length;
+    if (missed) announce(`Messages récupérés dans ${room} : ${missed}.`);
+  }
+
+  // Sans doublon et dans l'ordre des numéros.
+  function merge(...lists) {
+    const byId = new Map(lists.flat().map((m) => [m.id, m]));
+    return [...byId.values()].sort((a, b) => a.id - b.id);
   }
 
   function signOut(message) {
@@ -101,6 +121,8 @@ export function useSocket() {
     allowed.value = list;
     joined.value = ['general'];
     current.value = 'general';
+    pending.clear();
+    epochs.clear();
     ROOMS.forEach((room) => Object.assign(rooms[room], { messages: [], users: [], typing: [] }));
   }
 
@@ -138,7 +160,9 @@ export function useSocket() {
     });
 
     socket.on('message.new', (message) => {
-      rooms[message.room].messages.push(message);
+      const waiting = pending.get(message.room);
+      if (waiting) waiting.push(message);
+      else rooms[message.room].messages = merge(rooms[message.room].messages, [message]);
       setTyping(message.room, message.author, false);
       if (message.author !== author.value && message.room === current.value) {
         announce(`${message.author} : ${message.text}`);
@@ -171,14 +195,15 @@ export function useSocket() {
       return;
     }
     joined.value = joined.value.filter((r) => r !== room);
+    epochs.delete(room);
     Object.assign(rooms[room], { messages: [], users: [], typing: [] });
     if (current.value === room) current.value = joined.value[0] ?? '';
   }
 
   // Renvoie true si le serveur a accepté le message.
-  async function sendMessage(room, text) {
+  async function sendMessage(room, text, clientId) {
     error.value = '';
-    const reply = await ask('message.send', { room, text });
+    const reply = await ask('message.send', { room, text, clientId });
     if (!reply.ok) {
       error.value = reply.message;
       if (reply.code === 'NOT_IN_ROOM') enter(room);

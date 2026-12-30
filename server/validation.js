@@ -3,7 +3,9 @@ import { z } from 'zod';
 
 const room = z.string().max(50);
 const roomSchema = z.object({ room });
-const messageSchema = z.object({ room, text: z.string().trim().min(1).max(2000) });
+// reprise : le dernier message vu, et le démarrage du serveur qui l'a numéroté
+const joinSchema = z.object({ room, lastId: z.number().int().min(0).optional(), epoch: z.string().max(64).optional() });
+const messageSchema = z.object({ room, text: z.string().trim().min(1).max(2000), clientId: z.string().min(1).max(64).optional() });
 
 export const refuse = (code, message) => ({ ok: false, code, message });
 
@@ -18,4 +20,5 @@ function check(schema, data) {
 }
 
 export const checkRoom = (data) => check(roomSchema, data);
+export const checkJoin = (data) => check(joinSchema, data);
 export const checkMessage = (data) => check(messageSchema, data);
